@@ -889,7 +889,7 @@ impl PacketUnwrapped {
 
                 return Ok(());
             }
-            _ => return Err(io::Error::new(io::ErrorKind::Other, "invalid socket state")),
+            _ => return Err(io::Error::other("invalid socket state")),
         };
 
         // If we are waiting on a delete, just return, dropping the packet.
