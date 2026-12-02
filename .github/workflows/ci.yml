@@ -153,9 +153,10 @@ jobs:
     #- name: Check vita
     #  if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
     #  run: cargo check -Z build-std --target armv7-sony-vita-newlibeabihf
-    - name: Check ESP-IDF
-      if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
-      run: cargo check -Z build-std --target riscv32imc-esp-espidf
+    # TODO: reenable <https://github.com/smol-rs/polling/issues/278>.
+    # - name: Check ESP-IDF
+    #   if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
+    #   run: cargo check -Z build-std --target riscv32imc-esp-espidf
 
   wine:
     runs-on: ubuntu-22.04
