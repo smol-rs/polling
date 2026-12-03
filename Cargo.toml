@@ -18,7 +18,11 @@ exclude = ["/.*"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(polling_test_poll_backend)', 'cfg(polling_test_epoll_pipe)'] }
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(target_os,values("qnx"))', # 1.98+ https://github.com/rust-lang/rust/pull/129490
+    'cfg(polling_test_poll_backend)',
+    'cfg(polling_test_epoll_pipe)',
+] }
 
 [dependencies]
 cfg-if = "1"
