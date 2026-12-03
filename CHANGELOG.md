@@ -1,3 +1,12 @@
+# Version 3.12.0
+
+- Bump MSRV to 1.85. (#277)
+- Update to `windows-sys` v0.101. (#277)
+- Avoid touching timerfd unless the timeout was provided in `epoll` backend. (#250)
+- Always use `ErrorKind::NotFound` for `Poller::delete` of unknown source. (#260)
+- Fix build error on AIX. (#264)
+- Fix spurious `WouldBlock` from the `poll` backend. (#270)
+
 # Version 3.11.0
 
 - Bump MSRV to 1.71. (#251)
