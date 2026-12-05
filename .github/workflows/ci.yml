@@ -110,6 +110,7 @@ jobs:
       run: rustup update ${{ matrix.rust }} && rustup default ${{ matrix.rust }}
     - name: Install cross
       uses: taiki-e/install-action@cross
+      if: startsWith(matrix.os, 'ubuntu')
     - name: Add rust-src
       if: startsWith(matrix.rust, 'nightly')
       run: rustup component add rust-src
@@ -121,12 +122,12 @@ jobs:
       if: startsWith(matrix.os, 'macos')
       run: |
         rustup target add aarch64-apple-ios
-        cross build --target aarch64-apple-ios
+        cargo build --target aarch64-apple-ios
     - name: Linux x32
       if: startsWith(matrix.os, 'ubuntu')
       run: |
         rustup target add x86_64-unknown-linux-gnux32
-        cross check --target x86_64-unknown-linux-gnux32
+        cargo build --target x86_64-unknown-linux-gnux32
     - name: Fuchsia
       if: startsWith(matrix.os, 'ubuntu')
       run: |
@@ -141,22 +142,25 @@ jobs:
       if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
       run: |
         rustup target add x86_64-unknown-redox
-        cargo check --target x86_64-unknown-redox
+        cargo build --target x86_64-unknown-redox
     - name: HermitOS
       if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
-      run: cargo check -Z build-std --target x86_64-unknown-hermit
-    - name: Check haiku
+      run: cargo build -Z build-std --target x86_64-unknown-hermit
+    - name: Haiku
       if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
-      run: cargo check -Z build-std --target x86_64-unknown-haiku
+      run: cargo build -Z build-std --target x86_64-unknown-haiku
     # Vita check is broken until this issue is fixed:
     # https://github.com/bytecodealliance/rustix/issues/1576
-    #- name: Check vita
-    #  if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
-    #  run: cargo check -Z build-std --target armv7-sony-vita-newlibeabihf
-    # TODO: reenable <https://github.com/smol-rs/polling/issues/278>.
-    # - name: Check ESP-IDF
+    # - name: Vita
     #   if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
-    #   run: cargo check -Z build-std --target riscv32imc-esp-espidf
+    #   run: cargo build -Z build-std --target armv7-sony-vita-newlibeabihf
+    # TODO: reenable <https://github.com/smol-rs/polling/issues/278>.
+    # - name: ESP-IDF
+    #   if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
+    #   run: cargo build -Z build-std --target riscv32imc-esp-espidf
+    - name: AIX
+      if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
+      run: cargo build -Z build-std --target powerpc64-ibm-aix
 
   wine:
     runs-on: ubuntu-22.04
