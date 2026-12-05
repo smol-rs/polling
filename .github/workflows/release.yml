@@ -8,6 +8,10 @@ on:
     tags:
       - v[0-9]+.*
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   create-release:
     if: github.repository_owner == 'smol-rs'
