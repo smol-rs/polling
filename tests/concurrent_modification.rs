@@ -7,6 +7,7 @@ use easy_parallel::Parallel;
 use polling::{Event, Events, Poller};
 
 #[test]
+#[cfg_attr(target_os = "illumos", ignore)] // https://github.com/smol-rs/polling/issues/282
 fn concurrent_add() -> io::Result<()> {
     let (reader, mut writer) = tcp_pair()?;
     let poller = Poller::new()?;

@@ -136,11 +136,6 @@ jobs:
       run: |
         rustup target add x86_64-unknown-fuchsia
         cargo build --target x86_64-unknown-fuchsia
-    - name: illumos
-      if: startsWith(matrix.os, 'ubuntu')
-      run: |
-        rustup target add x86_64-unknown-illumos
-        cargo build --target x86_64-unknown-illumos
     - name: Redox
       if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
       run: |
@@ -177,6 +172,8 @@ jobs:
             version: '11.1'
           - os: openbsd
             version: '8.0'
+          - os: omnios
+            version: 'r151060'
     runs-on: ubuntu-latest
     steps:
       - uses: taiki-e/checkout-action@v1
@@ -204,6 +201,10 @@ jobs:
             case "$(uname -s)" in
               # OpenBSD is tier 3 target, so install rust from package manager instead of rustup
               OpenBSD) retry sudo pkg_add rust ;;
+              SunOS)
+                if [[ "$(/usr/bin/uname -o)" == 'illumos' ]]; then
+                  retry sudo pkg install developer/gcc15
+                fi
             esac
             if ! type -P rustc >/dev/null; then
               retry curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable

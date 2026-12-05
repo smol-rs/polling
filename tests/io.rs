@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[test]
+#[cfg_attr(target_os = "illumos", ignore)] // https://github.com/smol-rs/polling/issues/282
 fn basic_io() {
     let poller = Poller::new().unwrap();
     let (read, mut write) = tcp_pair().unwrap();
@@ -40,6 +41,7 @@ fn basic_io() {
 }
 
 #[test]
+#[cfg_attr(target_os = "illumos", ignore)] // https://github.com/smol-rs/polling/issues/282
 fn insert_twice() {
     #[cfg(unix)]
     use std::os::unix::io::AsRawFd;
@@ -102,6 +104,7 @@ fn delete_unrecognized() {
 ///
 /// [documented]: https://docs.rs/polling/latest/polling/struct.Poller.html#method.wait
 #[test]
+#[cfg_attr(target_os = "illumos", ignore)] // https://github.com/smol-rs/polling/issues/282
 fn append_events() {
     #[cfg(unix)]
     use std::os::unix::io::AsRawFd;
