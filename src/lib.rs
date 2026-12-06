@@ -728,8 +728,9 @@ impl Poller {
     /// }
     ///
     /// let mut events = Events::new();
-    /// let n = poller.wait(&mut events, Some(Duration::from_secs(1)))?;
+    /// let wait_result = poller.wait(&mut events, Some(Duration::from_secs(1)));
     /// poller.delete(&socket)?;
+    /// wait_result?;
     /// # std::io::Result::Ok(())
     /// ```
     pub fn wait(&self, events: &mut Events, timeout: Option<Duration>) -> io::Result<usize> {
