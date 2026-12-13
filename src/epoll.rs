@@ -2,6 +2,8 @@
 
 use std::io;
 use std::os::unix::io::{AsFd, AsRawFd, BorrowedFd, RawFd};
+#[cfg(not(target_os = "redox"))]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 #[cfg(not(target_os = "redox"))]
@@ -34,6 +36,10 @@ pub struct Poller {
     /// Redox does not support timerfd.
     #[cfg(not(target_os = "redox"))]
     timer_fd: Option<OwnedFd>,
+
+    /// Whether the last timed wait armed the timerfd.
+    #[cfg(not(target_os = "redox"))]
+    timer_armed: AtomicBool,
 }
 
 impl Poller {
@@ -58,6 +64,8 @@ impl Poller {
             notifier,
             #[cfg(not(target_os = "redox"))]
             timer_fd,
+            #[cfg(not(target_os = "redox"))]
+            timer_armed: AtomicBool::new(false),
         };
 
         unsafe {
@@ -195,6 +203,8 @@ impl Poller {
                 };
 
                 timerfd_settime(timer_fd, TimerfdTimerFlags::empty(), &new_val)?;
+                self.timer_armed
+                    .store(timeout != Some(Duration::ZERO), Ordering::Relaxed);
 
                 // Set interest in timerfd.
                 self.modify(
@@ -206,6 +216,18 @@ impl Poller {
 
             &self.timer_fd
         } else {
+            // Disarm the timer of an earlier timed wait, so that it cannot end this one.
+            if self.timer_armed.swap(false, Ordering::Relaxed) {
+                if let Some(ref timer_fd) = self.timer_fd {
+                    let new_val = Itimerspec {
+                        it_interval: TS_ZERO,
+                        it_value: TS_ZERO,
+                        ..unsafe { std::mem::zeroed() }
+                    };
+                    timerfd_settime(timer_fd, TimerfdTimerFlags::empty(), &new_val)?;
+                }
+            }
+
             &None
         };
 
