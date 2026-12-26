@@ -720,7 +720,12 @@ mod notify {
 
         /// Provides the poll flags to be used when registering the read half of the notify pipe with the `Poller`.
         pub(super) fn poll_flags(&self) -> PollFlags {
-            PollFlags::RDNORM
+            // Fuchsia's fdio reports POLLIN but not POLLRDNORM for pipes.
+            if cfg!(target_os = "fuchsia") {
+                PollFlags::IN
+            } else {
+                PollFlags::RDNORM
+            }
         }
 
         /// Notifies the `Poller` instance via the write half of the notify pipe.

@@ -681,7 +681,6 @@ impl Poller {
     /// use std::net::TcpListener;
     ///
     /// let socket = TcpListener::bind("127.0.0.1:0")?;
-    /// socket.set_nonblocking(true)?;
     /// let key = 7;
     ///
     /// let poller = Poller::new()?;
@@ -719,7 +718,6 @@ impl Poller {
     /// use std::time::Duration;
     ///
     /// let socket = TcpListener::bind("127.0.0.1:0")?;
-    /// socket.set_nonblocking(true)?;
     /// let key = 7;
     ///
     /// let poller = Poller::new()?;

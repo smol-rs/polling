@@ -79,6 +79,10 @@ fn concurrent_modify() -> io::Result<()> {
 
 #[cfg(all(unix, not(target_os = "vita")))]
 #[test]
+#[cfg_attr(
+    target_os = "fuchsia",
+    ignore = "Fuchsia does not support SIGURG handlers"
+)]
 fn concurrent_interruption() -> io::Result<()> {
     struct MakeItSend<T>(T);
     unsafe impl<T> Send for MakeItSend<T> {}

@@ -12,9 +12,10 @@ use polling::Events;
 #[test]
 #[cfg_attr(target_os = "illumos", ignore)] // https://github.com/smol-rs/polling/issues/282
 fn many_connections() {
-    // Create 100 connections.
+    // Fuchsia limits each wait to 64 handles, including the notification pipe.
+    let count = if cfg!(target_os = "fuchsia") { 63 } else { 100 };
     let mut connections = Vec::new();
-    for i in 0..100 {
+    for i in 0..count {
         let (reader, writer) = tcp_pair().unwrap();
         connections.push((i, reader, writer));
     }
