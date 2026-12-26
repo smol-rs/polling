@@ -7,6 +7,7 @@ use easy_parallel::Parallel;
 use polling::{Event, Events, Poller};
 
 #[test]
+#[cfg_attr(target_os = "illumos", ignore)] // https://github.com/smol-rs/polling/issues/282
 fn concurrent_add() -> io::Result<()> {
     let (reader, mut writer) = tcp_pair()?;
     let poller = Poller::new()?;
@@ -94,9 +95,14 @@ fn concurrent_interruption() -> io::Result<()> {
 
     Parallel::new()
         .add(move || {
+            use std::sync::{atomic::AtomicBool, Arc};
+
             // Register a signal handler so that the syscall is actually interrupted. A signal that
             // is ignored by default does not cause an interrupted syscall.
-            signal_hook::flag::register(signal_hook::consts::signal::SIGURG, Default::default())?;
+            signal_hook::flag::register::<Arc<AtomicBool>>(
+                signal_hook::consts::signal::SIGURG,
+                Default::default(),
+            )?;
 
             // Signal to the other thread how to send a signal to us
             sender

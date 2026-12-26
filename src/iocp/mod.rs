@@ -897,7 +897,7 @@ impl PacketUnwrapped {
 
                 return Ok(());
             }
-            _ => return Err(io::Error::new(io::ErrorKind::Other, "invalid socket state")),
+            _ => return Err(io::Error::other("invalid socket state")),
         };
 
         // If we are waiting on a delete, just return, dropping the packet.
@@ -1248,7 +1248,7 @@ impl WaitHandle {
 
         unsafe extern "system" fn wait_callback<F: FnOnce() + Send + Sync + 'static>(
             context: *mut c_void,
-            _timer_fired: bool,
+            _timer_fired: u8,
         ) {
             let _guard = AbortOnDrop;
             let callback = Box::from_raw(context as *mut F);
