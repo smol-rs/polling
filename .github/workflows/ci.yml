@@ -25,6 +25,10 @@ defaults:
   run:
     shell: bash
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   fmt:
     uses: smol-rs/.github/.github/workflows/fmt.yml@main
@@ -59,7 +63,7 @@ jobs:
             rust: nightly-x86_64-pc-windows-msvc
             target: i686-pc-windows-msvc
     steps:
-      - uses: actions/checkout@v4
+      - uses: taiki-e/checkout-action@v1
       - name: Install Rust
         # --no-self-update is necessary because the windows environment cannot self-update rustup.exe.
         run: rustup update ${{ matrix.rust }} --no-self-update && rustup default ${{ matrix.rust }}
@@ -105,15 +109,15 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         rust: [nightly, stable]
     steps:
-    - uses: actions/checkout@v4
+    - uses: taiki-e/checkout-action@v1
     - name: Install Rust
       run: rustup update ${{ matrix.rust }} && rustup default ${{ matrix.rust }}
     - name: Install cross
       uses: taiki-e/install-action@cross
+      if: startsWith(matrix.os, 'ubuntu')
     - name: Add rust-src
       if: startsWith(matrix.rust, 'nightly')
       run: rustup component add rust-src
-    # We don't test BSDs, since we already test them in Cirrus.
     - name: Android
       if: startsWith(matrix.os, 'ubuntu')
       run: cross test --target arm-linux-androideabi
@@ -121,46 +125,97 @@ jobs:
       if: startsWith(matrix.os, 'macos')
       run: |
         rustup target add aarch64-apple-ios
-        cross build --target aarch64-apple-ios
+        cargo build --target aarch64-apple-ios
     - name: Linux x32
       if: startsWith(matrix.os, 'ubuntu')
       run: |
         rustup target add x86_64-unknown-linux-gnux32
-        cross check --target x86_64-unknown-linux-gnux32
+        cargo build --target x86_64-unknown-linux-gnux32
     - name: Fuchsia
       if: startsWith(matrix.os, 'ubuntu')
       run: |
         rustup target add x86_64-unknown-fuchsia
         cargo build --target x86_64-unknown-fuchsia
-    - name: illumos
-      if: startsWith(matrix.os, 'ubuntu')
-      run: |
-        rustup target add x86_64-unknown-illumos
-        cargo build --target x86_64-unknown-illumos
     - name: Redox
       if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
       run: |
         rustup target add x86_64-unknown-redox
-        cargo check --target x86_64-unknown-redox
+        cargo build --target x86_64-unknown-redox
     - name: HermitOS
       if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
-      run: cargo check -Z build-std --target x86_64-unknown-hermit
-    - name: Check haiku
+      run: cargo build -Z build-std --target x86_64-unknown-hermit
+    - name: Haiku
       if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
-      run: cargo check -Z build-std --target x86_64-unknown-haiku
+      run: cargo build -Z build-std --target x86_64-unknown-haiku
     # Vita check is broken until this issue is fixed:
     # https://github.com/bytecodealliance/rustix/issues/1576
-    #- name: Check vita
-    #  if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
-    #  run: cargo check -Z build-std --target armv7-sony-vita-newlibeabihf
-    - name: Check ESP-IDF
+    # - name: Vita
+    #   if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
+    #   run: cargo build -Z build-std --target armv7-sony-vita-newlibeabihf
+    # TODO: reenable <https://github.com/smol-rs/polling/issues/278>.
+    # - name: ESP-IDF
+    #   if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
+    #   run: cargo build -Z build-std --target riscv32imc-esp-espidf
+    - name: AIX
       if: startsWith(matrix.rust, 'nightly') && startsWith(matrix.os, 'ubuntu')
-      run: cargo check -Z build-std --target riscv32imc-esp-espidf
+      run: cargo build -Z build-std --target powerpc64-ibm-aix
+
+  test-vm:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: freebsd
+            version: '14.5'
+          - os: netbsd
+            version: '11.1'
+          - os: openbsd
+            version: '8.0'
+          - os: omnios
+            version: 'r151060'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: taiki-e/checkout-action@v1
+      - uses: cross-platform-actions/action@v1
+        with:
+          environment_variables: CARGO_INCREMENTAL CARGO_NET_RETRY CARGO_TERM_COLOR RUST_BACKTRACE RUSTDOCFLAGS RUSTFLAGS RUSTUP_MAX_RETRIES
+          operating_system: ${{ matrix.os }}
+          architecture: x86_64
+          version: ${{ matrix.version }}
+          shell: bash
+          sync_files: runner-to-vm
+          run: |
+            set -CeEuxo pipefail
+            retry() {
+              for i in {1..10}; do
+                if "$@"; then
+                  return 0
+                else
+                  sleep "${i}"
+                fi
+              done
+              "$@"
+            }
+            export CI=true
+            case "$(uname -s)" in
+              # OpenBSD is tier 3 target, so install rust from package manager instead of rustup
+              OpenBSD) retry sudo pkg_add rust ;;
+              SunOS)
+                if [[ "$(/usr/bin/uname -o)" == 'illumos' ]]; then
+                  retry sudo pkg install developer/gcc15
+                fi
+            esac
+            if ! type -P rustc >/dev/null; then
+              retry curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+              . $HOME/.cargo/env
+            fi
+            cargo test
 
   wine:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: taiki-e/checkout-action@v1
       - name: Install Rust
         run: rustup update stable
       - uses: taiki-e/setup-cross-toolchain-action@v1
@@ -175,7 +230,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: taiki-e/checkout-action@v1
       - name: Install cargo-hack
         uses: taiki-e/install-action@cargo-hack
       - run: cargo hack build --no-dev-deps --rust-version

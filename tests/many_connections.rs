@@ -10,6 +10,7 @@ use std::time::Duration;
 use polling::Events;
 
 #[test]
+#[cfg_attr(target_os = "illumos", ignore)] // https://github.com/smol-rs/polling/issues/282
 fn many_connections() {
     // Create 100 connections.
     let mut connections = Vec::new();
