@@ -37,7 +37,7 @@ pub struct Poller {
     #[cfg(not(target_os = "redox"))]
     timer_fd: Option<OwnedFd>,
 
-    /// Whether the last timed wait armed the timerfd.
+    /// Whether the timerfd may still be armed.
     #[cfg(not(target_os = "redox"))]
     timer_armed: AtomicBool,
 }
@@ -73,8 +73,8 @@ impl Poller {
             if let Some(ref timer_fd) = poller.timer_fd {
                 poller.add(
                     timer_fd.as_raw_fd(),
-                    Event::none(crate::NOTIFY_KEY),
-                    PollMode::Oneshot,
+                    Event::readable(crate::NOTIFY_KEY),
+                    PollMode::Edge,
                 )?;
             }
 
@@ -185,39 +185,28 @@ impl Poller {
         let timeout = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
 
         #[cfg(not(target_os = "redox"))]
-        let timer_fd = if timeout.is_some() {
+        let timer_fd = if let Some(t) = timeout.filter(|t| !t.is_zero()) {
             if let Some(ref timer_fd) = self.timer_fd {
                 // Configure the timeout using timerfd.
+                let mut it_value = TS_ZERO;
+                it_value.tv_sec = t.as_secs() as _;
+                it_value.tv_nsec = t.subsec_nanos() as _;
                 let new_val = Itimerspec {
                     it_interval: TS_ZERO,
-                    it_value: match timeout {
-                        None => TS_ZERO,
-                        Some(t) => {
-                            let mut ts = TS_ZERO;
-                            ts.tv_sec = t.as_secs() as _;
-                            ts.tv_nsec = t.subsec_nanos() as _;
-                            ts
-                        }
-                    },
+                    it_value,
                     ..unsafe { std::mem::zeroed() }
                 };
 
+                // The timerfd is edge-triggered, so each expiry is reported once without
+                // re-arming it, and setting a new deadline discards a pending expiry.
                 timerfd_settime(timer_fd, TimerfdTimerFlags::empty(), &new_val)?;
-                self.timer_armed
-                    .store(timeout != Some(Duration::ZERO), Ordering::Relaxed);
-
-                // Set interest in timerfd.
-                self.modify(
-                    timer_fd.as_fd(),
-                    Event::readable(crate::NOTIFY_KEY),
-                    PollMode::Oneshot,
-                )?;
+                self.timer_armed.store(true, Ordering::Relaxed);
             }
 
             &self.timer_fd
         } else {
             // Disarm the timer of an earlier timed wait, so that it cannot end this one.
-            if self.timer_armed.load(Ordering::Relaxed) {
+            if timeout.is_none() && self.timer_armed.load(Ordering::Relaxed) {
                 if let Some(ref timer_fd) = self.timer_fd {
                     let new_val = Itimerspec {
                         it_interval: TS_ZERO,

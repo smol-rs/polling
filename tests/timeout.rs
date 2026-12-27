@@ -58,6 +58,31 @@ fn untimed_after_early_timed() -> io::Result<()> {
 }
 
 #[test]
+fn untimed_after_early_timed_and_zero() -> io::Result<()> {
+    let poller = Arc::new(Poller::new()?);
+    let mut events = Events::new();
+
+    poller.notify()?;
+    poller.wait(&mut events, Some(Duration::from_millis(100)))?;
+    poller.wait(&mut events, Some(Duration::ZERO))?;
+
+    let start = Instant::now();
+    let p = poller.clone();
+    let notifier = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(500));
+        p.notify()
+    });
+
+    poller.wait(&mut events, None)?;
+    let elapsed = start.elapsed();
+    notifier.join().unwrap()?;
+
+    assert!(elapsed >= Duration::from_millis(500));
+
+    Ok(())
+}
+
+#[test]
 fn untimed_after_expired_timed() -> io::Result<()> {
     let poller = Arc::new(Poller::new()?);
     let mut events = Events::new();
