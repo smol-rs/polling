@@ -81,7 +81,7 @@ impl Poller {
             poller.add(
                 poller.notifier.as_fd().as_raw_fd(),
                 Event::readable(crate::NOTIFY_KEY),
-                PollMode::Oneshot,
+                PollMode::Edge,
             )?;
         }
 
@@ -243,6 +243,7 @@ impl Poller {
         };
 
         // Wait for I/O events.
+        let prev_len = events.list.len();
         epoll::wait(
             &self.epoll_fd,
             spare_capacity(&mut events.list),
@@ -255,13 +256,13 @@ impl Poller {
             "new events",
         );
 
-        // Clear the notification (if received) and re-register interest in it.
-        self.notifier.clear();
-        self.modify(
-            self.notifier.as_fd(),
-            Event::readable(crate::NOTIFY_KEY),
-            PollMode::Oneshot,
-        )?;
+        // The notifier is edge-triggered, so it only needs to be cleared once it is reported.
+        if events.list[prev_len..]
+            .iter()
+            .any(|ev| ev.data.u64() as usize == crate::NOTIFY_KEY)
+        {
+            self.notifier.clear();
+        }
         Ok(())
     }
 
