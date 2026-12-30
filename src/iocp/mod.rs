@@ -53,7 +53,7 @@ use std::os::windows::io::{
     AsHandle, AsRawHandle, AsRawSocket, BorrowedHandle, BorrowedSocket, RawHandle, RawSocket,
 };
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{fence, AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -457,6 +457,9 @@ impl Poller {
                 debug_assert!(was_polling);
             });
 
+            // Pair with the fence in queue_update before checking the queue.
+            fence(Ordering::SeqCst);
+
             // Process every entry in the queue before we start polling.
             self.drain_update_queue(false)?;
 
@@ -525,9 +528,9 @@ impl Poller {
             }
 
             // Try to queue the update.
-            match self.pending_updates.push(packet) {
+            match self.queue_update(packet) {
                 Ok(()) => return Ok(()),
-                Err(p) => packet = p.into_inner(),
+                Err(p) => packet = p,
             }
 
             // If we failed to queue the update, we need to drain the queue first.
@@ -537,21 +540,42 @@ impl Poller {
         }
     }
 
-    /// Drain the update queue.
+    /// Queue an update, returning the packet if the queue is full.
+    fn queue_update(&self, packet: Packet) -> Result<(), Packet> {
+        self.pending_updates
+            .push(packet)
+            .map_err(|e| e.into_inner())?;
+
+        // A wait may have started after update_packet checked polling. Pair with
+        // the fence in wait_deadline so either the waiter sees our packet or
+        // we see that it is polling and apply the updates ourselves.
+        fence(Ordering::SeqCst);
+        if self.polling.load(Ordering::Acquire) {
+            // The enqueue succeeded. An error may belong to another source,
+            // so keep draining and don't report it to this caller.
+            for packet in self.queued_updates(true) {
+                if let Err(_e) = packet.update() {
+                    #[cfg(feature = "tracing")]
+                    tracing::error!("failed to apply queued update: {}", _e);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn drain_update_queue(&self, limit: bool) -> io::Result<()> {
-        // Determine how many packets to process.
+        self.queued_updates(limit)
+            .try_for_each(|packet| packet.update())
+    }
+
+    fn queued_updates(&self, limit: bool) -> impl Iterator<Item = Packet> + '_ {
+        // Outside wait_deadline, bound the work even if producers keep pushing.
         let max = if limit {
-            // Only drain the queue's capacity, since this could in theory run forever.
             self.pending_updates.capacity().unwrap()
         } else {
-            // Less of a concern if we're draining the queue prior to a poll operation.
             usize::MAX
         };
-
-        self.pending_updates
-            .try_iter()
-            .take(max)
-            .try_for_each(|packet| packet.update())
+        self.pending_updates.try_iter().take(max)
     }
 
     /// Get a handle to the AFD reference.
@@ -1408,5 +1432,44 @@ struct CallOnDrop<F: FnMut()>(F);
 impl<F: FnMut()> Drop for CallOnDrop<F> {
     fn drop(&mut self) {
         (self.0)();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::CreateEventW;
+
+    #[test]
+    fn update_queued_while_wait_starts() -> io::Result<()> {
+        // Create an already signalled manual-reset event.
+        let handle = unsafe { CreateEventW(std::ptr::null_mut(), 1, 1, std::ptr::null()) };
+        assert!(!handle.is_null());
+        let event = unsafe { OwnedHandle::from_raw_handle(handle as RawHandle) };
+        let handle = event.as_raw_handle();
+        let poller = Poller::new()?;
+        poller.add_waitable(handle, Event::none(1), PollMode::Oneshot)?;
+
+        // Run the waiter's initial drain between update_packet's check and push.
+        poller.polling.store(true, Ordering::SeqCst);
+        poller.drain_update_queue(false)?;
+        let packet = lock!(poller.waitables.read())[&handle].clone();
+        assert!(packet
+            .as_ref()
+            .set_events(Event::readable(1), PollMode::Oneshot));
+        poller.queue_update(packet).unwrap();
+
+        // The first completion must be the event itself, without another drain.
+        let mut events = Events::with_capacity(1);
+        poller
+            .port
+            .wait(&mut events.completions, Some(Duration::from_secs(5)))?;
+        poller.polling.store(false, Ordering::SeqCst);
+        let packet = events.completions.drain(..).next().unwrap().into_packet();
+        assert!(
+            matches!(packet.feed_event(&poller)?, FeedEventResult::Event(e) if e.key == 1 && e.readable)
+        );
+        poller.remove_waitable(handle)
     }
 }
