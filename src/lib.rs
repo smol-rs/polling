@@ -245,17 +245,28 @@ impl Event {
 
     /// Add rd interruption events to this interest.
     ///
-    /// This usually indicates that the file descriptor or socket has been closed. It corresponds
-    /// to the `EPOLLRDHUP` and `POLLRDHUP` events.
+    /// This usually indicates that the peer has closed the connection, or its sending side. It
+    /// corresponds to the `EPOLLRDHUP` and `POLLRDHUP` events, and to `EV_EOF` of a `kqueue`
+    /// read filter.
     ///
     /// Interruption events are only supported on the following platforms:
     ///
     /// - `epoll`
+    /// - `kqueue`
     /// - `poll` on Linux, Android, FreeBSD and illumos
     /// - IOCP
     /// - Event Ports on illumos
     ///
     /// On other platforms, this function is a no-op.
+    ///
+    /// # `kqueue`
+    ///
+    /// Readable interest always includes these events. Without it they are only supported for
+    /// connected sockets, other sources can report incoming data as well.
+    ///
+    /// Without readable interest, a full receive buffer can be reported too, as a readable event
+    /// for which [`is_rd_interrupt()`](Event::is_rd_interrupt) returns `false`. In level-triggered
+    /// mode it is repeated until some data is read or the interest is removed.
     #[inline]
     pub fn set_rd_interrupt(&mut self, active: bool) {
         self.extra.set_rd_hup(active);
@@ -282,17 +293,21 @@ impl Event {
 
     /// Add rd interruption events to this interest.
     ///
-    /// This usually indicates that the file descriptor or socket has been closed. It corresponds
-    /// to the `EPOLLRDHUP` and `POLLRDHUP` events.
+    /// This usually indicates that the peer has closed the connection, or its sending side. It
+    /// corresponds to the `EPOLLRDHUP` and `POLLRDHUP` events, and to `EV_EOF` of a `kqueue`
+    /// read filter.
     ///
     /// Interruption events are only supported on the following platforms:
     ///
     /// - `epoll`
+    /// - `kqueue`
     /// - `poll` on Linux, Android, FreeBSD and illumos
     /// - IOCP
     /// - Event Ports on illumos
     ///
     /// On other platforms, this function is a no-op.
+    ///
+    /// See [`set_rd_interrupt()`](Event::set_rd_interrupt) for the limits on `kqueue`.
     #[inline]
     pub fn with_rd_interrupt(mut self) -> Self {
         self.set_rd_interrupt(true);
@@ -355,6 +370,20 @@ impl Event {
     }
 
     /// Tell if this event is the result of an rd interrupt notification.
+    ///
+    /// This usually indicates that the peer has closed the connection, or its sending side. It
+    /// corresponds to the `EPOLLRDHUP` and `POLLRDHUP` events, and to `EV_EOF` of a `kqueue`
+    /// read filter. Data received before that can still be read.
+    ///
+    /// Interruption events are only supported on the following platforms:
+    ///
+    /// - `epoll`
+    /// - `kqueue`, also for a plain readable interest
+    /// - `poll` on Linux, Android, FreeBSD and illumos
+    /// - IOCP
+    /// - Event Ports on illumos
+    ///
+    /// On other platforms, this always returns `false`.
     #[inline]
     pub fn is_rd_interrupt(&self) -> bool {
         self.extra.is_rd_hup()

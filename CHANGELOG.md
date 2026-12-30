@@ -1,3 +1,12 @@
+# Version 4.5.0
+
+- kqueue: support `set_rd_interrupt`, `with_rd_interrupt` and `is_rd_interrupt`. A socket
+  without readable interest can report that its peer closed the connection.
+- kqueue: `modify` works again after `modify_deferred` removed an interest, its events
+  were never reported.
+- Update `windows-sys` to 0.101.
+- Bump MSRV to 1.97.
+
 # Version 4.4.0
 
 - Add `Poller::delete_before_close` for a source that is closed before the next wait.

@@ -109,9 +109,8 @@ impl<F: Filter> PollerKqueueExt<F> for Poller {
         // No difference between adding and modifying in kqueue.
         let source = filter.source_id();
         self.poller.add_source(source)?;
-        self.modify_filter(filter, key, mode).map_err(|e| {
+        self.modify_filter(filter, key, mode).inspect_err(|_| {
             let _ = self.poller.remove_source(source);
-            e
         })
     }
 

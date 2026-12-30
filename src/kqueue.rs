@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io;
-use std::mem::MaybeUninit;
+use std::mem::{self, MaybeUninit};
 use std::os::unix::io::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::sync::Arc;
 use std::time::Instant;
@@ -197,9 +197,8 @@ impl Poller {
 
         // File descriptors don't need to be added explicitly, so just modify the interest.
         self.modify(BorrowedFd::borrow_raw(fd), ev, mode)
-            .map_err(|e| {
+            .inspect_err(|_| {
                 let _ = self.remove_source(SourceId::Fd(fd));
-                e
             })
     }
 
@@ -226,28 +225,22 @@ impl Poller {
         self.pending.borrow_mut().remove(fd.as_raw_fd());
 
         let mode_flags = mode_to_flags(mode);
-
-        let read_flags = if ev.readable {
-            kqueue::EventFlags::ADD | mode_flags
-        } else {
-            kqueue::EventFlags::DELETE
-        };
-        let write_flags = if ev.writable {
-            kqueue::EventFlags::ADD | mode_flags
-        } else {
-            kqueue::EventFlags::DELETE
+        let flags = |wanted: bool| {
+            let flags = if wanted {
+                // `modify_deferred()` can leave a filter disabled, `ADD` alone does not enable it.
+                kqueue::EventFlags::ADD | kqueue::EventFlags::ENABLE | mode_flags
+            } else {
+                kqueue::EventFlags::DELETE
+            };
+            flags | kqueue::EventFlags::RECEIPT
         };
 
         // A list of changes for kqueue.
         let changelist = [
-            kqueue::Event::new(
-                kqueue::EventFilter::Read(fd.as_raw_fd()),
-                read_flags | kqueue::EventFlags::RECEIPT,
-                ev.key as _,
-            ),
+            read_change(fd.as_raw_fd(), ev, flags),
             kqueue::Event::new(
                 kqueue::EventFilter::Write(fd.as_raw_fd()),
-                write_flags | kqueue::EventFlags::RECEIPT,
+                flags(ev.writable),
                 ev.key as _,
             ),
         ];
@@ -282,11 +275,7 @@ impl Poller {
         };
 
         let changes = [
-            kqueue::Event::new(
-                kqueue::EventFilter::Read(fd.as_raw_fd()),
-                flags(ev.readable),
-                ev.key as _,
-            ),
+            read_change(fd.as_raw_fd(), ev, flags),
             kqueue::Event::new(
                 kqueue::EventFilter::Write(fd.as_raw_fd()),
                 flags(ev.writable),
@@ -442,6 +431,38 @@ impl Poller {
     }
 }
 
+/// Builds the change for the read filter of `fd`.
+///
+/// `flags` returns the flags for a wanted or an unwanted filter.
+fn read_change(fd: RawFd, ev: Event, flags: impl Fn(bool) -> kqueue::EventFlags) -> kqueue::Event {
+    let mut change = kqueue::Event::new(
+        kqueue::EventFilter::Read(fd),
+        flags(ev.readable || ev.extra.rd_hup),
+        ev.key as _,
+    );
+    if ev.extra.rd_hup && !ev.readable {
+        // There is no filter for EOF alone. A read filter always reports EOF, and the highest
+        // low-water mark keeps it silent for data.
+        set_low_water_mark(&mut change, libc::c_int::MAX);
+    }
+    change
+}
+
+const _: () = {
+    assert!(mem::size_of::<kqueue::Event>() == mem::size_of::<libc::kevent>());
+    assert!(mem::align_of::<kqueue::Event>() == mem::align_of::<libc::kevent>());
+};
+
+/// Sets the number of bytes a read filter waits for, `rustix` has no API for it.
+///
+/// A change without a mark resets the filter to the mark of the socket.
+fn set_low_water_mark(change: &mut kqueue::Event, bytes: libc::c_int) {
+    // SAFETY: `kqueue::Event` is a transparent wrapper of `libc::kevent`.
+    let change = unsafe { &mut *(change as *mut kqueue::Event).cast::<libc::kevent>() };
+    change.fflags = libc::NOTE_LOWAT;
+    change.data = bytes as _;
+}
+
 /// Submit one or more changes to the kernel queue and check to see if they succeeded.
 fn submit_changes<const N: usize>(
     kqueue_fd: &OwnedFd,
@@ -545,6 +566,9 @@ impl Events {
                 };
             }
 
+            let read_eof = matches!(ev.filter(), kqueue::EventFilter::Read(..))
+                && ev.flags().contains(kqueue::EventFlags::EOF);
+
             Some(Event {
                 key: ev.udata() as usize,
                 readable: matches!(
@@ -555,10 +579,8 @@ impl Events {
                         | kqueue::EventFilter::Signal { .. }
                         | kqueue::EventFilter::Timer { .. }
                 ),
-                writable: matches!(ev.filter(), kqueue::EventFilter::Write(..))
-                    || (matches!(ev.filter(), kqueue::EventFilter::Read(..))
-                        && (ev.flags().intersects(kqueue::EventFlags::EOF))),
-                extra: EventExtra,
+                writable: matches!(ev.filter(), kqueue::EventFilter::Write(..)) || read_eof,
+                extra: EventExtra { rd_hup: read_eof },
             })
         })
     }
@@ -576,13 +598,16 @@ impl Events {
 
 /// Extra information associated with an event.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub struct EventExtra;
+pub struct EventExtra {
+    /// Wait for EOF, or EOF was reported by the read filter.
+    rd_hup: bool,
+}
 
 impl EventExtra {
     /// Create a new, empty version of this struct.
     #[inline]
     pub const fn empty() -> EventExtra {
-        EventExtra
+        EventExtra { rd_hup: false }
     }
 
     /// Set the interrupt flag.
@@ -593,8 +618,8 @@ impl EventExtra {
 
     /// Set the rd interrupt flag.
     #[inline]
-    pub fn set_rd_hup(&mut self, _value: bool) {
-        // No-op.
+    pub fn set_rd_hup(&mut self, value: bool) {
+        self.rd_hup = value;
     }
 
     /// Set the priority flag.
@@ -612,7 +637,7 @@ impl EventExtra {
     /// Is the rd interrupt flag set?
     #[inline]
     pub fn is_rd_hup(&self) -> bool {
-        false
+        self.rd_hup
     }
 
     /// Is the priority flag set?

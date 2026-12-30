@@ -1,12 +1,12 @@
 [package]
 name = "ntex-polling"
-version = "4.4.0"
+version = "4.5.0"
 authors = ["Stjepan Glavina <stjepang@gmail.com>", "John Nunley <dev@notgull.net>"]
 edition = "2021"
-rust-version = "1.71"
+rust-version = "1.97"
 description = "Portable interface to epoll, kqueue, event ports, and IOCP"
 license = "Apache-2.0 OR MIT"
-repository = "https://github.com/fafhrd91/polling"
+repository = "https://github.com/ntex/ntex-polling"
 keywords = ["mio", "epoll", "kqueue", "iocp"]
 categories = ["asynchronous", "network-programming", "os"]
 exclude = ["/.*"]
@@ -30,12 +30,15 @@ version = "1.0.5"
 features = ["event", "fs", "pipe", "process", "std", "time"]
 default-features = false
 
+[target.'cfg(any(target_vendor = "apple", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "dragonfly"))'.dependencies]
+libc = "0.2.168"
+
 [target.'cfg(windows)'.dependencies]
 concurrent-queue = "2.2.0"
 pin-project-lite = "0.2.9"
 
 [target.'cfg(windows)'.dependencies.windows-sys]
-version = "0.61"
+version = "0.101"
 features = [
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",

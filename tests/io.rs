@@ -152,7 +152,27 @@ fn append_events() {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
+/// STATEMENT: `with_rd_interrupt` reports a peer that closed its sending side without
+/// readable interest.
+///
+/// HOW:
+/// - Add a TCP socket with `Event::none` and `with_rd_interrupt`.
+/// - Shut down the sending side of the peer.
+/// - Wait and confirm an event with the key of the socket and `is_rd_interrupt`.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    all(
+        any(
+            target_vendor = "apple",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd",
+            target_os = "dragonfly",
+        ),
+        not(polling_test_poll_backend)
+    )
+))]
 #[test]
 fn rd_interrupt_without_readiness() -> io::Result<()> {
     let poller = Poller::new()?;
