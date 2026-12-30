@@ -28,12 +28,12 @@
 mod afd;
 mod port;
 
-use afd::{base_socket, Afd, AfdPollInfo, AfdPollMask, HasAfdInfo, IoStatusBlock};
+use afd::{Afd, AfdPollInfo, AfdPollMask, HasAfdInfo, IoStatusBlock, base_socket};
 use port::{IoCompletionPort, OverlappedEntry};
 
 use windows_sys::Win32::Foundation::{ERROR_INVALID_HANDLE, ERROR_IO_PENDING, STATUS_CANCELLED};
 use windows_sys::Win32::System::Threading::{
-    RegisterWaitForSingleObject, UnregisterWait, INFINITE, WT_EXECUTELONGFUNCTION,
+    INFINITE, RegisterWaitForSingleObject, UnregisterWait, WT_EXECUTELONGFUNCTION,
     WT_EXECUTEONLYONCE,
 };
 
@@ -48,7 +48,7 @@ use std::ffi::c_void;
 use std::fmt;
 use std::io;
 use std::marker::PhantomPinned;
-use std::mem::{forget, MaybeUninit};
+use std::mem::{MaybeUninit, forget};
 use std::os::windows::io::{
     AsHandle, AsRawHandle, AsRawSocket, BorrowedHandle, BorrowedSocket, RawHandle, RawSocket,
 };
@@ -59,9 +59,7 @@ use std::time::{Duration, Instant};
 
 /// Macro to lock and ignore lock poisoning.
 macro_rules! lock {
-    ($lock_result:expr) => {{
-        $lock_result.unwrap_or_else(|e| e.into_inner())
-    }};
+    ($lock_result:expr) => {{ $lock_result.unwrap_or_else(|e| e.into_inner()) }};
 }
 
 /// Interface to I/O completion ports.
@@ -1226,7 +1224,7 @@ impl WaitHandle {
             _timer_fired: u8,
         ) {
             let _guard = AbortOnDrop;
-            let callback = Box::from_raw(context as *mut F);
+            let callback = unsafe { Box::from_raw(context as *mut F) };
             callback();
 
             // We executed without panicking, so don't abort.

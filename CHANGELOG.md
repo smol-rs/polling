@@ -6,7 +6,7 @@
   were never reported.
 - Remove the optional `tracing` feature.
 - Update `windows-sys` to 0.101.
-- Bump MSRV to 1.97.
+- Bump MSRV to 1.97 and edition to 2024.
 
 # Version 4.4.0
 

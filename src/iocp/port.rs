@@ -15,12 +15,12 @@ use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::SetFileCompletionNotificationModes;
+use windows_sys::Win32::System::IO::{
+    CreateIoCompletionPort, GetQueuedCompletionStatusEx, OVERLAPPED, OVERLAPPED_ENTRY,
+    PostQueuedCompletionStatus,
+};
 use windows_sys::Win32::System::Threading::INFINITE;
 use windows_sys::Win32::System::WindowsProgramming::FILE_SKIP_SET_EVENT_ON_HANDLE;
-use windows_sys::Win32::System::IO::{
-    CreateIoCompletionPort, GetQueuedCompletionStatusEx, PostQueuedCompletionStatus, OVERLAPPED,
-    OVERLAPPED_ENTRY,
-};
 
 /// A completion block which can be used with I/O completion ports.
 ///
@@ -77,7 +77,7 @@ unsafe impl<T: Completion> CompletionHandle for Pin<&T> {
     }
 
     unsafe fn from_ptr(ptr: *mut OVERLAPPED) -> Self {
-        Pin::new_unchecked(&*(ptr as *const T))
+        unsafe { Pin::new_unchecked(&*(ptr as *const T)) }
     }
 
     fn as_ptr(&self) -> *mut OVERLAPPED {
@@ -97,7 +97,7 @@ unsafe impl<T: Completion> CompletionHandle for Pin<Arc<T>> {
     }
 
     unsafe fn from_ptr(ptr: *mut OVERLAPPED) -> Self {
-        Pin::new_unchecked(Arc::from_raw(ptr as *const T))
+        unsafe { Pin::new_unchecked(Arc::from_raw(ptr as *const T)) }
     }
 
     fn as_ptr(&self) -> *mut OVERLAPPED {
@@ -286,9 +286,11 @@ impl<T: CompletionHandle> OverlappedEntry<T> {
     /// This function should only be called once, since it moves
     /// out the `T` from the `OVERLAPPED_ENTRY`.
     unsafe fn packet(&self) -> T {
-        let packet = T::from_ptr(self.entry.lpOverlapped);
-        packet.get().unlock();
-        packet
+        unsafe {
+            let packet = T::from_ptr(self.entry.lpOverlapped);
+            packet.get().unlock();
+            packet
+        }
     }
 }
 

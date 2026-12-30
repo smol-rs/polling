@@ -6,13 +6,13 @@ use std::cell::UnsafeCell;
 use std::fmt;
 use std::io;
 use std::marker::{PhantomData, PhantomPinned};
-use std::mem::{self, size_of, transmute, MaybeUninit};
+use std::mem::{self, MaybeUninit, size_of, transmute};
 use std::ops;
 use std::os::windows::prelude::{AsRawHandle, RawHandle, RawSocket};
 use std::pin::Pin;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
 use windows_sys::Wdk::Storage::FileSystem::FILE_OPEN;
@@ -21,11 +21,11 @@ use windows_sys::Win32::Foundation::{
     UNICODE_STRING,
 };
 use windows_sys::Win32::Networking::WinSock::{
-    WSAIoctl, SIO_BASE_HANDLE, SIO_BSP_HANDLE_POLL, SOCKET_ERROR,
+    SIO_BASE_HANDLE, SIO_BSP_HANDLE_POLL, SOCKET_ERROR, WSAIoctl,
 };
 use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE, SYNCHRONIZE};
-use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 
 #[derive(Default)]
 #[repr(C)]
@@ -193,16 +193,14 @@ macro_rules! define_ntdll_import {
                     #[allow(clippy::missing_transmute_annotations)]
                     let $name = {
                         const NAME: &str = concat!(stringify!($name), "\0");
-                        let addr = GetProcAddress(ntdll, NAME.as_ptr() as *const _);
-
-                        let addr = match addr {
-                            Some(addr) => addr,
-                            None => {
-                                return Err(io::Error::last_os_error());
-                            },
+                        let addr = unsafe { GetProcAddress(ntdll, NAME.as_ptr() as *const _) };
+                        let Some(addr) = addr else {
+                            return Err(io::Error::last_os_error());
                         };
 
-                        transmute::<_, unsafe extern "system" fn($($arg_ty),*) -> $ret>(addr)
+                        unsafe {
+                            transmute::<_, unsafe extern "system" fn($($arg_ty),*) -> $ret>(addr)
+                        }
                     };
                 )*
 
@@ -216,7 +214,7 @@ macro_rules! define_ntdll_import {
             $(
                 $(#[$attr])*
                 unsafe fn $name(&self, $($arg: $arg_ty),*) -> $ret {
-                    (self.$name)($($arg),*)
+                    unsafe { (self.$name)($($arg),*) }
                 }
             )*
         }
@@ -273,9 +271,7 @@ define_ntdll_import! {
 impl NtdllImports {
     fn get() -> io::Result<&'static Self> {
         macro_rules! s {
-            ($e:expr) => {{
-                $e as u16
-            }};
+            ($e:expr) => {{ $e as u16 }};
         }
 
         // ntdll.dll
@@ -511,20 +507,20 @@ where
             // First, check if the packet is still in use.
             let iosb = packet.as_ptr().cast::<IO_STATUS_BLOCK>();
 
-            if (*iosb).Anonymous.Status != STATUS_PENDING {
+            if unsafe { (*iosb).Anonymous.Status } != STATUS_PENDING {
                 return Ok(());
             }
 
             // Cancel the packet.
             let mut cancel_iosb = MaybeUninit::<IO_STATUS_BLOCK>::zeroed();
 
-            ntdll.NtCancelIoFileEx(self.handle, iosb, cancel_iosb.as_mut_ptr())
+            unsafe { ntdll.NtCancelIoFileEx(self.handle, iosb, cancel_iosb.as_mut_ptr()) }
         };
 
         if result == STATUS_SUCCESS || result == STATUS_NOT_FOUND {
             Ok(())
         } else {
-            let real_code = ntdll.RtlNtStatusToDosError(result);
+            let real_code = unsafe { ntdll.RtlNtStatusToDosError(result) };
 
             Err(io::Error::from_raw_os_error(real_code as i32))
         }
@@ -641,21 +637,23 @@ unsafe fn try_socket_ioctl(sock: RawSocket, ioctl: u32) -> io::Result<RawSocket>
     let mut out = MaybeUninit::<RawSocket>::uninit();
     let mut bytes = 0u32;
 
-    let result = WSAIoctl(
-        sock as _,
-        ioctl,
-        ptr::null_mut(),
-        0,
-        out.as_mut_ptr().cast(),
-        size_of::<RawSocket>() as u32,
-        &mut bytes,
-        ptr::null_mut(),
-        None,
-    );
+    let result = unsafe {
+        WSAIoctl(
+            sock as _,
+            ioctl,
+            ptr::null_mut(),
+            0,
+            out.as_mut_ptr().cast(),
+            size_of::<RawSocket>() as u32,
+            &mut bytes,
+            ptr::null_mut(),
+            None,
+        )
+    };
 
     if result == SOCKET_ERROR {
         return Err(io::Error::last_os_error());
     }
 
-    Ok(out.assume_init())
+    Ok(unsafe { out.assume_init() })
 }

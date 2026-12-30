@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use rustix::buffer::spare_capacity;
-use rustix::event::{port, PollFlags, Timespec};
+use rustix::event::{PollFlags, Timespec, port};
 use rustix::fd::OwnedFd;
-use rustix::io::{fcntl_getfd, fcntl_setfd, FdFlags};
+use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
 
 use crate::{Event, PollMode};
 
@@ -48,7 +48,7 @@ impl Poller {
     /// The `fd` must be a valid file descriptor and it must last until it is deleted.
     pub unsafe fn add(&self, fd: RawFd, ev: Event, mode: PollMode) -> io::Result<()> {
         // File descriptors don't need to be added explicitly, so just modify the interest.
-        self.modify(BorrowedFd::borrow_raw(fd), ev, mode)
+        self.modify(unsafe { BorrowedFd::borrow_raw(fd) }, ev, mode)
     }
 
     /// Modifies an existing file descriptor.

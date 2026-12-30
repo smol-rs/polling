@@ -2,7 +2,7 @@
 name = "ntex-polling"
 version = "4.5.0"
 authors = ["Stjepan Glavina <stjepang@gmail.com>", "John Nunley <dev@notgull.net>"]
-edition = "2021"
+edition = "2024"
 rust-version = "1.97"
 description = "Portable interface to epoll, kqueue, event ports, and IOCP"
 license = "Apache-2.0 OR MIT"

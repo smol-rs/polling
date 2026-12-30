@@ -1,7 +1,7 @@
 //! Functionality that is only available for `kqueue`-based platforms.
 
-use crate::sys::{mode_to_flags, SourceId};
-use crate::{PollMode, Poller, NOTIFY_KEY};
+use crate::sys::{SourceId, mode_to_flags};
+use crate::{NOTIFY_KEY, PollMode, Poller};
 
 use std::io;
 use std::marker::PhantomData;

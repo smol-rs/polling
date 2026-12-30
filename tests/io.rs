@@ -132,7 +132,7 @@ fn append_events() {
     // that events are appended, a full list still receives new events.
     let mut events = Events::with_capacity(std::num::NonZeroUsize::MIN);
 
-    for (index, (_read, ref mut write)) in pairs.iter_mut().enumerate() {
+    for (index, (_read, write)) in pairs.iter_mut().enumerate() {
         // Write to the socket prompting a reader readiness event.
         write.write_all(&[1]).unwrap();
         assert_eq!(

@@ -11,7 +11,7 @@ use rustix::fd::{AsFd, AsRawFd, BorrowedFd};
 #[cfg(target_os = "hermit")]
 use std::os::hermit::io::{AsFd, AsRawFd, BorrowedFd};
 
-use syscall::{poll, PollFd, PollFlags};
+use syscall::{PollFd, PollFlags, poll};
 
 // std::os::unix doesn't exist on Fuchsia
 type RawFd = std::os::raw::c_int;
@@ -402,7 +402,7 @@ mod syscall {
 
     pub(super) use rustix::event::Timespec;
     #[cfg(target_os = "espidf")]
-    pub(super) use rustix::event::{eventfd, EventfdFlags};
+    pub(super) use rustix::event::{EventfdFlags, eventfd};
     #[cfg(target_os = "espidf")]
     pub(super) use rustix::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
     #[cfg(target_os = "espidf")]
@@ -607,8 +607,8 @@ mod notify {
 
     use rustix::event::PollFlags;
     use rustix::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
-    use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
-    use rustix::io::{fcntl_getfd, fcntl_setfd, read, write, FdFlags};
+    use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+    use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd, read, write};
     use rustix::pipe::pipe;
     #[cfg(not(any(
         target_vendor = "apple",
@@ -617,7 +617,7 @@ mod notify {
         target_os = "horizon",
         target_os = "nto"
     )))]
-    use rustix::pipe::{pipe_with, PipeFlags};
+    use rustix::pipe::{PipeFlags, pipe_with};
 
     /// A notification pipe.
     ///
@@ -708,7 +708,7 @@ mod notify {
     use std::mem;
 
     use super::syscall::{
-        eventfd, read, write, AsFd, AsRawFd, BorrowedFd, EventfdFlags, OwnedFd, PollFlags, RawFd,
+        AsFd, AsRawFd, BorrowedFd, EventfdFlags, OwnedFd, PollFlags, RawFd, eventfd, read, write,
     };
 
     /// A notification pipe.

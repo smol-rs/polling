@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use rustix::buffer::spare_capacity;
-use rustix::event::{kqueue, Timespec};
-use rustix::io::{fcntl_setfd, Errno, FdFlags};
+use rustix::event::{Timespec, kqueue};
+use rustix::io::{Errno, FdFlags, fcntl_setfd};
 
 use crate::{Event, PollMode};
 
@@ -191,7 +191,7 @@ impl Poller {
         self.add_source(SourceId::Fd(fd))?;
 
         // File descriptors don't need to be added explicitly, so just modify the interest.
-        self.modify(BorrowedFd::borrow_raw(fd), ev, mode)
+        self.modify(unsafe { BorrowedFd::borrow_raw(fd) }, ev, mode)
             .inspect_err(|_| {
                 let _ = self.remove_source(SourceId::Fd(fd));
             })
@@ -702,7 +702,7 @@ mod notify {
 )))]
 mod notify {
     use super::Poller;
-    use crate::{Event, PollMode, NOTIFY_KEY};
+    use crate::{Event, NOTIFY_KEY, PollMode};
     use std::io::{self, prelude::*};
     use std::os::unix::{
         io::{AsFd, AsRawFd},

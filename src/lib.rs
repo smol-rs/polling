@@ -69,8 +69,8 @@ use std::fmt;
 use std::io;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use cfg_if::cfg_if;
@@ -611,7 +611,7 @@ impl Poller {
     /// # std::io::Result::Ok(())
     /// ```
     pub unsafe fn add(&self, source: impl AsRawSource, interest: Event) -> io::Result<()> {
-        self.add_with_mode(source, interest, PollMode::Oneshot)
+        unsafe { self.add_with_mode(source, interest, PollMode::Oneshot) }
     }
 
     /// Adds a file descriptor or socket to the poller in the specified mode.
@@ -641,7 +641,7 @@ impl Poller {
                 "the key is not allowed to be `usize::MAX`",
             ));
         }
-        self.poller.add(source.raw(), interest, mode)
+        unsafe { self.poller.add(source.raw(), interest, mode) }
     }
 
     /// Modifies the interest in a file descriptor or socket.
