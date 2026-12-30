@@ -4,6 +4,7 @@
   without readable interest can report that its peer closed the connection.
 - kqueue: `modify` works again after `modify_deferred` removed an interest, its events
   were never reported.
+- Remove the optional `tracing` feature.
 - Update `windows-sys` to 0.101.
 - Bump MSRV to 1.97.
 

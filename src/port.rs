@@ -26,12 +26,6 @@ impl Poller {
         let flags = fcntl_getfd(&port_fd)?;
         fcntl_setfd(&port_fd, flags | FdFlags::CLOEXEC)?;
 
-        #[cfg(feature = "tracing")]
-        tracing::trace!(
-            port_fd = ?port_fd.as_raw_fd(),
-            "new",
-        );
-
         Ok(Poller {
             port_fd: Arc::new(port_fd),
         })
@@ -59,16 +53,6 @@ impl Poller {
 
     /// Modifies an existing file descriptor.
     pub fn modify(&self, fd: BorrowedFd<'_>, ev: Event, mode: PollMode) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "modify",
-            port_fd = ?self.port_fd.as_raw_fd(),
-            ?fd,
-            ?ev,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         let mut flags = PollFlags::empty();
         if ev.readable {
             flags |= read_flags();
@@ -105,30 +89,12 @@ impl Poller {
 
     /// Deletes a file descriptor.
     pub fn delete(&self, fd: BorrowedFd<'_>) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "delete",
-            port_fd = ?self.port_fd.as_raw_fd(),
-            ?fd,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         unsafe { port::dissociate_fd(&self.port_fd, fd) }?;
         Ok(())
     }
 
     /// Waits for I/O events with an optional deadline.
     pub fn wait_deadline(&self, events: &mut Events, deadline: Option<Instant>) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "wait",
-            port_fd = ?self.port_fd.as_raw_fd(),
-            ?deadline,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         let timeout = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
 
         // Timeout for `port::getn`. In case of overflow, use no timeout.
@@ -144,12 +110,6 @@ impl Poller {
             spare_capacity(&mut events.list),
             1,
             timeout.as_ref(),
-        );
-        #[cfg(feature = "tracing")]
-        tracing::trace!(
-            port_fd = ?self.port_fd,
-            res = ?events.list.len(),
-            "new events"
         );
 
         // Event ports sets the return value to -1 and returns ETIME on timer expire. The number of
@@ -179,11 +139,6 @@ impl Waker {
     /// Sends a notification to wake up the current or next `wait()` call.
     pub fn notify(&self) -> io::Result<()> {
         const PORT_SOURCE_USER: i32 = 3;
-
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!("notify", port_fd = ?self.0.as_raw_fd());
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
 
         // Use port_send to send a notification to the port.
         port::send(&*self.0, PORT_SOURCE_USER, crate::NOTIFY_KEY as _)?;

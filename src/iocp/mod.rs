@@ -160,8 +160,6 @@ impl Poller {
         })?;
 
         let port = IoCompletionPort::new(0)?;
-        #[cfg(feature = "tracing")]
-        tracing::trace!(handle = ?port, "new");
 
         Ok(Poller {
             #[allow(clippy::arc_with_non_send_sync)]
@@ -201,16 +199,6 @@ impl Poller {
         interest: Event,
         mode: PollMode,
     ) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "add",
-            handle = ?self.port,
-            sock = ?socket,
-            ev = ?interest,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         // We don't support edge-triggered events.
         if matches!(mode, PollMode::Edge | PollMode::EdgeOneshot) {
             return Err(crate::unsupported_error(
@@ -265,16 +253,6 @@ impl Poller {
         interest: Event,
         mode: PollMode,
     ) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "modify",
-            handle = ?self.port,
-            sock = ?socket,
-            ev = ?interest,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         // We don't support edge-triggered events.
         if matches!(mode, PollMode::Edge | PollMode::EdgeOneshot) {
             return Err(crate::unsupported_error(
@@ -320,15 +298,6 @@ impl Poller {
 
     /// Delete a source from the poller.
     pub(super) fn delete(&self, socket: BorrowedSocket<'_>) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "remove",
-            handle = ?self.port,
-            sock = ?socket,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         // Remove the source from our associative map.
         let source = {
             let mut sources = lock!(self.sources.write());
@@ -354,14 +323,6 @@ impl Poller {
         interest: Event,
         mode: PollMode,
     ) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        tracing::trace!(
-            "add_waitable: handle={:?}, waitable={:p}, ev={:?}",
-            self.port,
-            handle,
-            interest
-        );
-
         // We don't support edge-triggered events.
         if matches!(mode, PollMode::Edge | PollMode::EdgeOneshot) {
             return Err(crate::unsupported_error(
@@ -410,14 +371,6 @@ impl Poller {
         interest: Event,
         mode: PollMode,
     ) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        tracing::trace!(
-            "modify_waitable: handle={:?}, waitable={:p}, ev={:?}",
-            self.port,
-            waitable,
-            interest
-        );
-
         // We don't support edge-triggered events.
         if matches!(mode, PollMode::Edge | PollMode::EdgeOneshot) {
             return Err(crate::unsupported_error(
@@ -445,9 +398,6 @@ impl Poller {
 
     /// Delete a waitable from the poller.
     pub(super) fn remove_waitable(&self, waitable: RawHandle) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        tracing::trace!("remove: handle={:?}, waitable={:p}", self.port, waitable);
-
         // Get a reference to the source.
         let source = {
             let mut sources = lock!(self.waitables.write());
@@ -472,15 +422,6 @@ impl Poller {
         events: &mut Events,
         deadline: Option<Instant>,
     ) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "wait",
-            handle = ?self.port,
-            ?deadline,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         let mut notified = false;
 
         loop {
@@ -503,12 +444,7 @@ impl Poller {
             let timeout = deadline.map(|t| t.saturating_duration_since(Instant::now()));
 
             // Wait for I/O events.
-            let _len = self.port.wait(&mut events.completions, timeout)?;
-            #[cfg(feature = "tracing")]
-            tracing::trace!(
-                handle = ?self.port,
-                res = ?_len,
-                "new events");
+            self.port.wait(&mut events.completions, timeout)?;
 
             // We are no longer polling.
             drop(guard);
@@ -535,9 +471,6 @@ impl Poller {
             if notified || new_events > 0 || timeout_is_empty {
                 break;
             }
-
-            #[cfg(feature = "tracing")]
-            tracing::trace!("wait: no events found, re-entering polling loop");
         }
 
         Ok(())
@@ -928,10 +861,7 @@ impl PacketUnwrapped {
 
                         // Push this packet.
                         drop(handle);
-                        if let Err(_e) = iocp.post(0, 0, packet) {
-                            #[cfg(feature = "tracing")]
-                            tracing::error!("failed to post completion packet: {}", _e);
-                        }
+                        let _ = iocp.post(0, 0, packet);
                     },
                     None,
                     false,

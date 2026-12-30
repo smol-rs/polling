@@ -103,12 +103,6 @@ impl Poller {
             )?;
         }
 
-        #[cfg(feature = "tracing")]
-        tracing::trace!(
-            epoll_fd = ?poller.epoll_fd.as_raw_fd(),
-            notifier = ?poller.notifier,
-            "new",
-        );
         Ok(poller)
     }
 
@@ -129,16 +123,6 @@ impl Poller {
     /// The `fd` must be a valid file descriptor. The usual condition of remaining registered in
     /// the `Poller` doesn't apply to `epoll`.
     pub unsafe fn add(&self, fd: RawFd, ev: Event, mode: PollMode) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "add",
-            epoll_fd = ?self.epoll_fd.as_raw_fd(),
-            ?fd,
-            ?ev,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         epoll::add(
             &self.epoll_fd,
             unsafe { rustix::fd::BorrowedFd::borrow_raw(fd) },
@@ -151,16 +135,6 @@ impl Poller {
 
     /// Modifies an existing file descriptor.
     pub fn modify(&self, fd: BorrowedFd<'_>, ev: Event, mode: PollMode) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "modify",
-            epoll_fd = ?self.epoll_fd.as_raw_fd(),
-            ?fd,
-            ?ev,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         epoll::modify(
             &self.epoll_fd,
             fd,
@@ -187,17 +161,8 @@ impl Poller {
     }
 
     /// Deletes a file descriptor.
-    #[cfg_attr(not(feature = "tracing"), inline(always))]
+    #[inline(always)]
     pub fn delete(&self, fd: BorrowedFd<'_>) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "delete",
-            epoll_fd = ?self.epoll_fd.as_raw_fd(),
-            ?fd,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         epoll::delete(&self.epoll_fd, fd)?;
 
         Ok(())
@@ -205,15 +170,6 @@ impl Poller {
 
     /// Waits for I/O events with an optional deadline.
     pub fn wait_deadline(&self, events: &mut Events, deadline: Option<Instant>) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "wait",
-            epoll_fd = ?self.epoll_fd.as_raw_fd(),
-            ?deadline,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         let timeout = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
 
         // Only a positive timeout needs the timer, a zero timeout is passed to
@@ -260,12 +216,6 @@ impl Poller {
             spare_capacity(&mut events.list),
             timeout.as_ref(),
         )?;
-        #[cfg(feature = "tracing")]
-        tracing::trace!(
-            epoll_fd = ?self.epoll_fd.as_raw_fd(),
-            res = ?events.list.len(),
-            "new events",
-        );
 
         // Drain the notification pipe, if notified. The notifier is
         // edge-triggered and stays armed. Each notification is a new edge, so
@@ -307,11 +257,6 @@ pub struct Waker(Arc<Notifier>);
 impl Waker {
     /// Sends a notification to wake up the current or next `wait()` call.
     pub fn notify(&self) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!("notify", notifier = ?self.0);
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         self.0.notify();
         Ok(())
     }
@@ -331,15 +276,6 @@ impl AsFd for Poller {
 
 impl Drop for Poller {
     fn drop(&mut self) {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "drop",
-            epoll_fd = ?self.epoll_fd.as_raw_fd(),
-            notifier = ?self.notifier,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         #[cfg(not(target_os = "redox"))]
         if let Some(timer_fd) = self.timer_fd.take() {
             let _ = self.delete(timer_fd.as_fd());
@@ -540,20 +476,8 @@ impl Notifier {
         {
             if !cfg!(polling_test_epoll_pipe) {
                 // Try to create an eventfd.
-                match eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK) {
-                    Ok(fd) => {
-                        #[cfg(feature = "tracing")]
-                        tracing::trace!("created eventfd for notifier");
-                        return Ok(Notifier::EventFd(fd));
-                    }
-
-                    Err(_err) => {
-                        #[cfg(feature = "tracing")]
-                        tracing::warn!(
-                            "eventfd() failed with error ({}), falling back to pipe",
-                            _err
-                        );
-                    }
+                if let Ok(fd) = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK) {
+                    return Ok(Notifier::EventFd(fd));
                 }
             }
         }

@@ -904,11 +904,6 @@ impl Poller {
     }
 
     fn wait_impl(&self, events: &mut Events, deadline: Option<Instant>) -> io::Result<usize> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!("Poller::wait", ?deadline);
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         let before = events.len();
 
         loop {
@@ -1005,11 +1000,6 @@ impl Notifier {
     /// If the poller is not waiting right now, this method will cause the following call
     /// to [`wait()`][`Poller::wait()`] to wake up immediately.
     pub fn notify(&self) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!("Notifier::notify");
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         if self
             .0
             .notified

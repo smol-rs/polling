@@ -169,11 +169,6 @@ impl Poller {
         // Register the notification pipe.
         poller.notify.register(&poller)?;
 
-        #[cfg(feature = "tracing")]
-        tracing::trace!(
-            kqueue_fd = ?poller.kqueue_fd.as_raw_fd(),
-            "new"
-        );
         Ok(poller)
     }
 
@@ -204,21 +199,6 @@ impl Poller {
 
     /// Modifies an existing file descriptor.
     pub fn modify(&self, fd: BorrowedFd<'_>, ev: Event, mode: PollMode) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = if !self.notify.has_fd(fd) {
-            let span = tracing::trace_span!(
-                "add",
-                kqueue_fd = ?self.kqueue_fd.as_raw_fd(),
-                ?fd,
-                ?ev,
-            );
-            Some(span)
-        } else {
-            None
-        };
-        #[cfg(feature = "tracing")]
-        let _enter = span.as_ref().map(|s| s.enter());
-
         self.has_source(SourceId::Fd(fd.as_raw_fd()))?;
 
         // Queued changes must not be applied after this one.
@@ -251,16 +231,6 @@ impl Poller {
 
     /// Queues a modification of an existing file descriptor, it is submitted by the next wait.
     pub fn modify_deferred(&self, fd: BorrowedFd<'_>, ev: Event, mode: PollMode) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "modify_deferred",
-            kqueue_fd = ?self.kqueue_fd.as_raw_fd(),
-            ?fd,
-            ?ev,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         self.has_source(SourceId::Fd(fd.as_raw_fd()))?;
 
         // Unwanted filters are disabled instead of deleted. Deleting a filter that does not
@@ -344,15 +314,6 @@ impl Poller {
     /// Closing a descriptor removes its filters, so only the source and its queued changes
     /// are dropped, without a system call.
     pub fn delete_before_close(&self, fd: BorrowedFd<'_>) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "delete_before_close",
-            kqueue_fd = ?self.kqueue_fd.as_raw_fd(),
-            ?fd,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         self.remove_source(SourceId::Fd(fd.as_raw_fd()))?;
         // A queued change would otherwise be applied to the closed descriptor, or to a new
         // one that reuses its number.
@@ -362,15 +323,6 @@ impl Poller {
 
     /// Waits for I/O events with an optional deadline.
     pub fn wait_deadline(&self, events: &mut Events, deadline: Option<Instant>) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "wait",
-            kqueue_fd = ?self.kqueue_fd.as_raw_fd(),
-            ?deadline,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         let timeout = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
 
         // Timeout for kevent. In case of overflow, use no timeout.
@@ -410,14 +362,7 @@ impl Poller {
             submit.0.shrink_to(used.max(1024));
         }
         drop(submit);
-        let _res = res?;
-
-        #[cfg(feature = "tracing")]
-        tracing::trace!(
-            kqueue_fd = ?self.kqueue_fd.as_raw_fd(),
-            res = ?_res,
-            "new events",
-        );
+        res?;
 
         // Clear the notification (if received) and re-register interest in it.
         self.notify.reregister(self)?;
@@ -505,14 +450,6 @@ impl AsFd for Poller {
 
 impl Drop for Poller {
     fn drop(&mut self) {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "drop",
-            kqueue_fd = ?self.kqueue_fd.as_raw_fd(),
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         let _ = self.notify.deregister(self);
     }
 }
@@ -677,8 +614,6 @@ mod notify {
     use super::Poller;
     use rustix::event::kqueue;
     use std::io;
-    #[cfg(feature = "tracing")]
-    use std::os::unix::io::BorrowedFd;
     use std::os::unix::io::OwnedFd;
     use std::sync::Arc;
 
@@ -695,11 +630,6 @@ mod notify {
     impl Waker {
         /// Sends a notification to wake up the current or next `wait()` call.
         pub fn notify(&self) -> io::Result<()> {
-            #[cfg(feature = "tracing")]
-            let span = tracing::trace_span!("notify", kqueue_fd = ?self.0);
-            #[cfg(feature = "tracing")]
-            let _enter = span.enter();
-
             // Trigger the EVFILT_USER event.
             super::submit_changes(
                 &self.0,
@@ -762,12 +692,6 @@ mod notify {
                 crate::NOTIFY_KEY as _,
             )])
         }
-
-        /// Whether this raw file descriptor is associated with this pipe.
-        #[cfg(feature = "tracing")]
-        pub(super) fn has_fd(&self, _fd: BorrowedFd<'_>) -> bool {
-            false
-        }
     }
 }
 
@@ -780,8 +704,6 @@ mod notify {
     use super::Poller;
     use crate::{Event, PollMode, NOTIFY_KEY};
     use std::io::{self, prelude::*};
-    #[cfg(feature = "tracing")]
-    use std::os::unix::io::BorrowedFd;
     use std::os::unix::{
         io::{AsFd, AsRawFd},
         net::UnixStream,
@@ -808,11 +730,6 @@ mod notify {
         /// Sends a notification to wake up the current or next `wait()` call.
         #[allow(clippy::unused_io_amount)]
         pub fn notify(&self) -> io::Result<()> {
-            #[cfg(feature = "tracing")]
-            let span = tracing::trace_span!("notify", write_stream = ?self.0);
-            #[cfg(feature = "tracing")]
-            let _enter = span.enter();
-
             // Write to the write end of the pipe
             (&*self.0).write(&[1]).ok();
             Ok(())
@@ -866,12 +783,6 @@ mod notify {
         pub(super) fn deregister(&self, poller: &Poller) -> io::Result<()> {
             // Deregister the read end of the pipe.
             poller.delete(self.read_stream.as_fd())
-        }
-
-        /// Whether this raw file descriptor is associated with this pipe.
-        #[cfg(feature = "tracing")]
-        pub(super) fn has_fd(&self, fd: BorrowedFd<'_>) -> bool {
-            self.read_stream.as_raw_fd() == fd.as_raw_fd()
         }
     }
 }

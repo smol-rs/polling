@@ -62,9 +62,6 @@ impl Poller {
     pub fn new() -> io::Result<Poller> {
         let notify = Arc::new(notify::Notify::new()?);
 
-        #[cfg(feature = "tracing")]
-        tracing::trace!(?notify, "new");
-
         Ok(Self {
             fds: RefCell::new(Fds {
                 poll_fds: vec![PollFd::from_borrowed_fd(
@@ -93,16 +90,6 @@ impl Poller {
         if self.notify.has_fd(fd) {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
-
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "add",
-            notify_read = ?self.notify.fd().as_raw_fd(),
-            ?fd,
-            ?ev,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
 
         self.modify_fds(|fds| {
             if fds.fd_data.contains_key(&fd) {
@@ -134,16 +121,6 @@ impl Poller {
         if self.notify.has_fd(fd.as_raw_fd()) {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
-
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "modify",
-            notify_read = ?self.notify.fd().as_raw_fd(),
-            ?fd,
-            ?ev,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
 
         let remove = cvt_mode_as_remove(mode)?;
         self.modify_fds(|fds| {
@@ -184,15 +161,6 @@ impl Poller {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         }
 
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "delete",
-            notify_read = ?self.notify.fd().as_raw_fd(),
-            ?fd,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         self.modify_fds(|fds| {
             let data = fds
                 .fd_data
@@ -212,15 +180,6 @@ impl Poller {
 
     /// Waits for I/O events with an optional deadline.
     pub fn wait_deadline(&self, events: &mut Events, deadline: Option<Instant>) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!(
-            "wait",
-            notify_read = ?self.notify.fd().as_raw_fd(),
-            ?deadline,
-        );
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         let mut fds = self.fds.borrow_mut();
         let fds = &mut *fds;
 
@@ -230,8 +189,6 @@ impl Poller {
         let num_events = poll(&mut fds.poll_fds, timeout)?;
         let notified = !fds.poll_fds[0].revents().is_empty();
         let num_fd_events = if notified { num_events - 1 } else { num_events };
-        #[cfg(feature = "tracing")]
-        tracing::trace!(?num_events, ?notified, ?num_fd_events, "new events",);
 
         // Read all notifications.
         if notified {
@@ -290,11 +247,6 @@ pub struct Waker(Arc<notify::Notify>);
 impl Waker {
     /// Sends a notification to wake up the current or next `wait()` call.
     pub fn notify(&self) -> io::Result<()> {
-        #[cfg(feature = "tracing")]
-        let span = tracing::trace_span!("notify", notify_read = ?self.0.fd().as_raw_fd());
-        #[cfg(feature = "tracing")]
-        let _enter = span.enter();
-
         self.0.notify()
     }
 }
