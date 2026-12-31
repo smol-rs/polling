@@ -265,6 +265,36 @@ fn edge_oneshot_triggered() {
     );
 }
 
+/// A failed `modify_with_mode` must not change the existing registration.
+///
+/// Only the `poll` backend rejects edge-triggered modes, so this runs when
+/// that backend is selected for testing.
+#[cfg(polling_test_poll_backend)]
+#[test]
+fn failed_modify_keeps_existing_registration() {
+    let (mut reader, mut writer) = tcp_pair().unwrap();
+    let poller = Poller::new().unwrap();
+    unsafe { poller.add_with_mode(&reader, Event::readable(1), PollMode::Level) }.unwrap();
+
+    // Edge-triggered mode is unsupported by the poll backend. The new key
+    // and interest must not take effect when this returns an error.
+    assert!(poller
+        .modify_with_mode(&reader, Event::writable(2), PollMode::Edge)
+        .is_err());
+
+    writer.write_all(&[1, 2, 3]).unwrap();
+    let mut events = Events::new();
+    poller
+        .wait(&mut events, Some(Duration::from_secs(10)))
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        events.iter().next().unwrap().with_no_extra(),
+        Event::readable(1)
+    );
+    reader.read_exact(&mut [0; 3]).unwrap();
+}
+
 fn tcp_pair() -> io::Result<(TcpStream, TcpStream)> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let a = TcpStream::connect(listener.local_addr()?)?;
