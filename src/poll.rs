@@ -156,6 +156,10 @@ impl Poller {
         #[cfg(feature = "tracing")]
         let _enter = span.enter();
 
+        // Validate the mode before changing any state, so that a failed
+        // modification leaves the existing registration untouched.
+        let remove = cvt_mode_as_remove(mode)?;
+
         self.modify_fds(|fds| {
             let data = fds
                 .fd_data
@@ -170,7 +174,7 @@ impl Poller {
                 unsafe { BorrowedFd::borrow_raw(fd.as_raw_fd()) },
                 poll_events(ev),
             );
-            data.remove = cvt_mode_as_remove(mode)?;
+            data.remove = remove;
 
             Ok(())
         })
